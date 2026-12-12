@@ -521,10 +521,16 @@ function Consumption({ metrics }: { metrics: RossFlockMetrics }) {
               <XAxis dataKey="day" label={ageAxisLabel} />
               <YAxis
                 yAxisId="feed"
+                tickFormatter={(value) =>
+                  formatRossNumber(typeof value === "number" ? value : null, 2)
+                }
                 label={leftAxisLabel("Feed (g/bird/day)")}
               />
               <YAxis
                 yAxisId="water"
+                tickFormatter={(value) =>
+                  formatRossNumber(typeof value === "number" ? value : null, 2)
+                }
                 orientation="right"
                 label={{
                   value: "Water (ml/bird/day)",
@@ -532,7 +538,15 @@ function Consumption({ metrics }: { metrics: RossFlockMetrics }) {
                   position: "insideRight",
                 }}
               />
-              <Tooltip labelFormatter={dayLabel} />
+              <Tooltip
+                labelFormatter={dayLabel}
+                formatter={(value, _name, item) =>
+                  formatRossNumber(
+                    typeof value === "number" ? value : null,
+                    item.dataKey === "breederDailyFeedG" ? 0 : 2,
+                  )
+                }
+              />
               <Legend verticalAlign="top" />
               <Line
                 yAxisId="feed"

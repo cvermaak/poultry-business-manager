@@ -361,13 +361,20 @@ describe("Measured-interval ADG display formatting (real component, offline SSR)
     ]);
   });
 
-  it("does not apply the ADG tick or value formatters to weight, published reference or daily consumption charts", () => {
+  it("does not apply the ADG tick or value formatters to non-daily weight or published reference charts", () => {
     const metrics = fixture();
     render(metrics);
     const adg = measuredChart();
-    // Include the daily section so both consumption axes are also protected.
+    // Daily consumption intentionally allows its own feed/water formatting,
+    // covered separately by ross-feed-water-format.test.tsx, not the ADG guard.
     render(metrics, "daily");
-    const others = chartGroups().filter((group) => group[0] !== adg[0]);
+    const others = chartGroups().filter(
+      (group) =>
+        group[0] !== adg[0] &&
+        !group.some(
+          (node) => node.kind === "Line" && node.props.dataKey === "actualFeedG",
+        ),
+    );
     expect(
       others.map((group) =>
         group
@@ -379,7 +386,6 @@ describe("Measured-interval ADG display formatting (real component, offline SSR)
       ["dailyFeedG"],
       ["cumulativeFeedKg"],
       ["referenceFcr"],
-      ["actualFeedG", "breederDailyFeedG", "meteredWaterMl"],
     ]);
     for (const group of others) {
       const axes = group.filter((node) => node.kind === "YAxis");
