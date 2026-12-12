@@ -118,3 +118,110 @@ export function rossRecentWaterChange(rows: readonly RossDailyConsumption[]) {
   if (now === null || before === null || !Number.isFinite(now) || !Number.isFinite(before) || before <= 0) return null;
   return { startDay: previous.day, endDay: last.day, changePct: (now - before) / before * 100, previousTemperatureC: previous.temperatureC, latestTemperatureC: last.temperatureC };
 }
+
+export const ROSS_PROGRESSION_POLICY = "Application planning policy (not a breeder standard): below track < −5%; on track −5% to +5% inclusive; above track > +5%. Gain deviation = (actual measured gain / Ross objective gain − 1) × 100, comparing the first and latest measured weights with the official objectives at exactly those same two ages. No scaled curve, projection, or fallback gain is used.";
+
+export interface RossGrowthProgression {
+  title: "Growth since placement" | "Growth since first weighing";
+  label: "Below track" | "On track" | "Above track" | "N/A";
+  className: string;
+  deviationPct: number | null;
+  actualGainKg: number | null;
+  referenceGainKg: number | null;
+  start: RossWeightSample | null;
+  end: RossWeightSample | null;
+  reason: string | null;
+}
+
+/** The engine emits calendar ISO dates, not timestamps or locale date strings. */
+function isValidRossProgressionSample(sample: RossWeightSample): boolean {
+  if (!sample || typeof sample !== "object" || !Number.isInteger(sample.day) || sample.day < 0
+    || !Number.isFinite(sample.weightKg) || sample.weightKg <= 0
+    || typeof sample.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(sample.date)) return false;
+  const timestamp = Date.parse(sample.date);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === sample.date;
+}
+
+/** Measured full-span gain only; never substitute a placement weight or another endpoint. */
+export function rossGrowthProgression(samples: readonly RossWeightSample[]): RossGrowthProgression {
+  const result: RossGrowthProgression = {
+    title: samples.length === 0 || samples.some(sample => isValidRossProgressionSample(sample) && sample.day === 0)
+      ? "Growth since placement" : "Growth since first weighing",
+    label: "N/A",
+    className: "text-muted-foreground",
+    deviationPct: null,
+    actualGainKg: null,
+    referenceGainKg: null,
+    start: null,
+    end: null,
+    reason: null,
+  };
+  if (samples.some(sample => !isValidRossProgressionSample(sample))) {
+    result.reason = "Invalid measured sample: a positive finite weight, integer age ≥ 0, and valid ISO date are required; no samples were discarded.";
+    return result;
+  }
+  const measured = samples.map(sample => ({ ...sample }))
+    .sort((a, b) => a.day - b.day || a.date.localeCompare(b.date));
+  const ages = new Set<number>();
+  const dates = new Set<string>();
+  for (let index = 0; index < measured.length; index++) {
+    const sample = measured[index];
+    if (ages.has(sample.day) || dates.has(sample.date)) {
+      result.reason = "Duplicate measured age or date; no weighing was arbitrarily selected.";
+      return result;
+    }
+    ages.add(sample.day);
+    dates.add(sample.date);
+  }
+  result.start = measured[0] ?? null;
+  result.end = measured[measured.length - 1] ?? null;
+  if (measured.length < 2) {
+    result.reason = "At least two valid measured weighings at unique ages are required.";
+    return result;
+  }
+  const start = measured[0];
+  const end = measured[measured.length - 1];
+  result.actualGainKg = end.weightKg - start.weightKg;
+  const startReference = getRossObjective(start.day);
+  const endReference = getRossObjective(end.day);
+  if (!startReference || !endReference) {
+    result.reason = "Ross objectives are available only for ages 0–56; the first and latest measured endpoints must both be supported. No earlier endpoint was substituted.";
+    return result;
+  }
+  const referenceGainKg = endReference.weightKg - startReference.weightKg;
+  if (!Number.isFinite(referenceGainKg) || referenceGainKg <= 0) {
+    result.reason = "A positive finite Ross objective gain is required at the same measured endpoints.";
+    return result;
+  }
+  result.referenceGainKg = referenceGainKg;
+  const deviationPct = (result.actualGainKg / referenceGainKg - 1) * 100;
+  if (!Number.isFinite(deviationPct)) {
+    result.reason = "Measured gain deviation exceeds finite numeric range.";
+    return result;
+  }
+  result.deviationPct = deviationPct;
+  // Subtraction and multiplication can put an exact ±5% boundary a few ULPs
+  // outside its band. Allow only arithmetic-scale error when classifying;
+  // retain the original, unrounded gain and deviation values above.
+  const arithmeticErrorKg = Number.EPSILON * Math.max(start.weightKg, end.weightKg,
+    startReference.weightKg, endReference.weightKg) * 8;
+  const boundaryErrorKg = Math.min(arithmeticErrorKg, referenceGainKg * Number.EPSILON * 128);
+  if (result.actualGainKg <= 0 || result.actualGainKg < referenceGainKg * 0.95 - boundaryErrorKg) {
+    result.label = "Below track";
+    result.className = "text-amber-600 dark:text-amber-400";
+  } else if (result.actualGainKg > referenceGainKg * 1.05 + boundaryErrorKg) {
+    result.label = "Above track";
+    result.className = "text-green-600 dark:text-green-400";
+  } else {
+    result.label = "On track";
+    result.className = "text-blue-600 dark:text-blue-400";
+  }
+  return result;
+}
+
+/** Neutral same-age weight comparison, independent of growth progression bands. */
+export function rossWeightObjectiveText(deviation: number | null | undefined): string {
+  if (deviation === null || deviation === undefined || !Number.isFinite(deviation)) return "N/A";
+  if (deviation === 0) return "At objective";
+  return `${Math.abs(deviation).toFixed(2)}% ${deviation < 0 ? "below" : "above"}`;
+}
