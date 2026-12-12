@@ -31,11 +31,12 @@ import { getRossObjective, ROSS_REFERENCE } from "@shared/ross308-reference";
 import {
   buildRossChartRows,
   formatRossNumber,
-  ROSS_GROWTH_POLICY,
+  ROSS_PROGRESSION_POLICY,
   rossCommercialProgress,
   rossFeedDeviationPct,
-  rossGrowthStatus,
+  rossGrowthProgression,
   rossRecentWaterChange,
+  rossWeightObjectiveText,
   sortedRossIntervals,
   sortedRossSamples,
 } from "@/lib/ross-flock-display";
@@ -520,10 +521,16 @@ function Consumption({ metrics }: { metrics: RossFlockMetrics }) {
               <XAxis dataKey="day" label={ageAxisLabel} />
               <YAxis
                 yAxisId="feed"
+                tickFormatter={(value) =>
+                  formatRossNumber(typeof value === "number" ? value : null, 2)
+                }
                 label={leftAxisLabel("Feed (g/bird/day)")}
               />
               <YAxis
                 yAxisId="water"
+                tickFormatter={(value) =>
+                  formatRossNumber(typeof value === "number" ? value : null, 2)
+                }
                 orientation="right"
                 label={{
                   value: "Water (ml/bird/day)",
@@ -531,7 +538,15 @@ function Consumption({ metrics }: { metrics: RossFlockMetrics }) {
                   position: "insideRight",
                 }}
               />
-              <Tooltip labelFormatter={dayLabel} />
+              <Tooltip
+                labelFormatter={dayLabel}
+                formatter={(value, _name, item) =>
+                  formatRossNumber(
+                    typeof value === "number" ? value : null,
+                    item.dataKey === "breederDailyFeedG" ? 0 : 2,
+                  )
+                }
+              />
               <Legend verticalAlign="top" />
               <Line
                 yAxisId="feed"
@@ -664,7 +679,7 @@ function Methodology({ metrics }: { metrics: RossFlockMetrics }) {
         Methods & sources
       </summary>
       <div className="mt-4 space-y-3 text-sm text-muted-foreground">
-        <p>{ROSS_GROWTH_POLICY}</p>
+        <p>{ROSS_PROGRESSION_POLICY}</p>
         <p>
           {metrics.summary.fcrConvention} Operational output-plus-remaining
           biomass is an application bookkeeping convention, not a handbook
@@ -736,7 +751,7 @@ function Growth({
   commercialPlan: RossCommercialPlan;
 }) {
   const uniformity = metrics.uniformity.latest;
-  const status = rossGrowthStatus(metrics.summary.weightDeviationPct.value);
+  const progression = rossGrowthProgression(metrics.growth.samples);
   const samples = sortedRossSamples(metrics.growth.samples);
   const plan = rossCommercialProgress(
     commercialPlan,
@@ -788,18 +803,37 @@ function Growth({
   const day7 = samples.find((sample) => sample.day === 7);
   return (
     <div className="space-y-4">
-      <Card>
+      <Card data-ross-growth-status="">
         <CardHeader>
-          <CardTitle className={status.className}>
-            Growth: {status.label}
+          <CardTitle className={progression.className}>
+            {progression.title}: {progression.label}
           </CardTitle>
           <CardDescription>
-            Same-age weight deviation:{" "}
-            {metricText(metrics.summary.weightDeviationPct, 1, "%")}.{" "}
-            {metrics.summary.weightDeviationPct.value === null &&
-              metrics.summary.weightDeviationPct.reason}
+            Gain vs same-interval objective:{" "}
+            {formatRossNumber(progression.deviationPct, 2, "%")}
           </CardDescription>
         </CardHeader>
+        <CardContent className="space-y-2 text-sm tabular-nums">
+          <p className="font-medium">
+            Weight vs Ross objective:{" "}
+            {rossWeightObjectiveText(metrics.summary.weightDeviationPct.value)}
+          </p>
+          {metrics.asOf.weightDay !== null && metrics.asOf.weightDate !== null && (
+            <p className="text-xs text-muted-foreground">
+              Latest weighing: Day {metrics.asOf.weightDay} · {metrics.asOf.weightDate}
+            </p>
+          )}
+          <p className="text-muted-foreground">
+            Based on measured weights:{" "}
+            {progression.start && progression.end && progression.end.day > progression.start.day
+              ? `Day ${progression.start.day} → Day ${progression.end.day} · ${progression.start.date} → ${progression.end.date}`
+              : "N/A"}
+          </p>
+          {progression.reason && <p className="text-muted-foreground">{progression.reason}</p>}
+          {metrics.summary.weightDeviationPct.value === null && (
+            <p className="text-muted-foreground">{metrics.summary.weightDeviationPct.reason}</p>
+          )}
+        </CardContent>
       </Card>
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <MetricCard
@@ -1029,8 +1063,16 @@ function Growth({
                   offset: -4,
                 }}
               />
-              <YAxis label={leftAxisLabel("ADG (g/day)")} />
-              <Tooltip labelFormatter={dayLabel} />
+              <YAxis
+                label={leftAxisLabel("ADG (g/day)")}
+                tickFormatter={(value) => formatRossNumber(value, 2)}
+              />
+              <Tooltip
+                labelFormatter={dayLabel}
+                formatter={(value) =>
+                  formatRossNumber(typeof value === "number" ? value : null, 2)
+                }
+              />
               <Legend verticalAlign="top" />
               <Line
                 dataKey="adgG"
@@ -1064,9 +1106,9 @@ function Growth({
                 <TableRow key={interval.interval}>
                   <TableCell>{interval.interval}</TableCell>
                   <NumberCell>{interval.days}</NumberCell>
-                  <NumberCell>{formatRossNumber(interval.adgG, 1)}</NumberCell>
+                  <NumberCell>{formatRossNumber(interval.adgG, 2)}</NumberCell>
                   <NumberCell>
-                    {formatRossNumber(interval.referenceAdgG, 1)}
+                    {formatRossNumber(interval.referenceAdgG, 2)}
                   </NumberCell>
                 </TableRow>
               ))}

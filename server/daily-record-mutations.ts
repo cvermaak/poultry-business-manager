@@ -15,14 +15,33 @@ import {
 // implicit connection creation: these mutations are independently mockable.
 type DailyDatabase = Pick<MySql2Database<any>, "insert" | "transaction">;
 
+export const dailyFeedMetadataFields = {
+  feedSources: z.array(z.enum(["bags", "silo_a", "silo_b"]))
+    .refine(sources => new Set(sources).size === sources.length, "Feed sources must be unique.")
+    .nullable().optional(),
+  feedMeasurement: z.enum(["recorded", "estimated", "unmeasured"]).nullable().optional(),
+};
+
+export function refineDailyFeedContract(
+  value: { feedMeasurement?: string | null; feedConsumed?: number | string | null },
+  ctx: z.RefinementCtx,
+) {
+  if (value.feedMeasurement === "unmeasured" && value.feedConsumed != null && Number(value.feedConsumed) !== 0) {
+    ctx.addIssue({ code: "custom", path: ["feedConsumed"], message: "Unmeasured feed must have zero or absent feed consumption; a visual level is not kilograms." });
+  }
+}
+
 const lossFields = {
   mortality: dailyLossCountSchema.optional(),
   losses: optionalDailyLossesSchema,
   expectedLosses: optionalExpectedDailyLossesSchema,
 };
 const storedDataFields = {
-  feedConsumed: z.string().nullable().optional(),
+  // Validate only supplied data, never revalidate or rewrite legacy stored totals.
+  feedConsumed: z.string().refine(value => value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0,
+    "Feed consumption must be a finite nonnegative number.").nullable().optional(),
   feedType: z.enum(["starter", "grower", "finisher"]).nullable().optional(),
+  ...dailyFeedMetadataFields,
   waterConsumed: z.string().nullable().optional(),
   averageWeight: z.string().nullable().optional(),
   weightSamples: z.string().nullable().optional(),
@@ -38,14 +57,20 @@ const createSchema = z.object({
   recordedBy: z.number().nullable().optional(),
   ...storedDataFields,
   ...lossFields,
-}).strict().superRefine((value, ctx) => refineDailyLossContract(value, ctx, "create"));
+}).strict().superRefine((value, ctx) => {
+  refineDailyLossContract(value, ctx, "create");
+  refineDailyFeedContract(value, ctx);
+});
 
 const updateSchema = z.object({
   id: z.number(),
   flockId: z.number(),
   ...storedDataFields,
   ...lossFields,
-}).strict().superRefine((value, ctx) => refineDailyLossContract(value, ctx, "update"));
+}).strict().superRefine((value, ctx) => {
+  refineDailyLossContract(value, ctx, "update");
+  refineDailyFeedContract(value, ctx);
+});
 const deleteSchema = z.object({ id: z.number(), flockId: z.number() }).strict();
 
 export type DailyRecordCreateInput = z.input<typeof createSchema>;
@@ -69,7 +94,7 @@ export async function createDailyRecordMutation(database: DailyDatabase, input: 
       culls: losses.culls,
       cullReason: losses.culls === 0 ? null : losses.cullReason ?? null,
     };
-  return await database.insert(flockDailyRecords).values({ ...data, ...lossData });
+  return await database.insert(flockDailyRecords).values({ ...data, feedSources: data.feedSources ?? null, feedMeasurement: data.feedMeasurement ?? null, ...lossData });
 }
 
 export async function updateDailyRecordMutation(
@@ -85,6 +110,14 @@ export async function updateDailyRecordMutation(
     if (!stored) throw new TRPCError({ code: "NOT_FOUND", message: "Daily record not found." });
     if (stored.flockId !== flockId) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "Daily record does not belong to the requested flock." });
+    }
+
+    // Omitted metadata preserves the stored measurement. An older client cannot
+    // add a quantified total to an unmeasured record without explicitly changing
+    // that label; an omitted total is never normalized or rewritten.
+    const measurement = data.feedMeasurement === undefined ? stored.feedMeasurement : data.feedMeasurement;
+    if (measurement === "unmeasured" && data.feedConsumed != null && Number(data.feedConsumed) !== 0) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Unmeasured feed must have zero or absent feed consumption." });
     }
 
     const patch: Partial<typeof flockDailyRecords.$inferInsert> = {};

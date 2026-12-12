@@ -56,6 +56,13 @@ export default function Home() {
         />
       </div>
 
+      <Card className="border-primary/30 bg-primary/5">
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div><h2 className="text-xl font-semibold">Flock Operations Board</h2><p className="text-sm text-muted-foreground">Action reminders and track each flock's feed phase, recorded usage and ration allowance.</p></div>
+          <a href="/operations-board" className="rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground">Open operations board →</a>
+        </CardContent>
+      </Card>
+
       {/* Stats Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card>

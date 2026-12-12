@@ -19,6 +19,8 @@ import { financialProtectedProcedure as protectedProcedure } from "./financial-d
 import * as db from "./db";
 
 import { flockCreateSchema, flockUpdateSchema } from "./flock-mutations";
+import { dailyFeedMetadataFields, refineDailyFeedContract } from "./daily-record-mutations";
+import { getOperationsBoard, operationsBoardInputSchema } from "./operations-board-query";
 import * as healthDb from "./db-health-helpers";
 import { hashPassword, verifyPassword, generateTemporaryPassword, validatePasswordStrength } from "./password";
 import { sendPasswordResetEmail } from "./_core/email";
@@ -562,6 +564,15 @@ export const appRouter = router({
   // ============================================================================
   // FLOCK MANAGEMENT
   // ============================================================================
+  operationsBoard: router({
+    get: protectedProcedure
+      .input(operationsBoardInputSchema)
+      .query(async ({ input }) => {
+        const database = await db.getDb();
+        if (!database) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database not available" });
+        return getOperationsBoard(database, input, db.getCompanySettings);
+      }),
+  }),
   flocks: router({
     list: protectedProcedure
       .input(
@@ -608,15 +619,19 @@ export const appRouter = router({
           dayNumber: z.number().int(),
           mortality: dailyLossCountSchema.optional(),
           losses: optionalDailyLossesSchema,
-          feedConsumed: z.number().default(0),
+          feedConsumed: z.number().finite().nonnegative().default(0),
           feedType: z.enum(["starter", "grower", "finisher"]).optional(),
+          ...dailyFeedMetadataFields,
           waterConsumed: z.number().optional(),
           averageWeight: z.number().optional(),
           weightSamples: z.string().optional(),
           temperature: z.number().optional(),
           humidity: z.number().optional(),
           notes: z.string().optional(),
-        }).strict().superRefine((value, ctx) => refineDailyLossContract(value, ctx, "create"))
+        }).strict().superRefine((value, ctx) => {
+          refineDailyLossContract(value, ctx, "create");
+          refineDailyFeedContract(value, ctx);
+        })
       )
       .mutation(async ({ input, ctx }) => {
         await db.createFlockDailyRecord({ 
@@ -647,15 +662,19 @@ export const appRouter = router({
           mortality: dailyLossCountSchema.optional(),
           losses: optionalDailyLossesSchema,
           expectedLosses: optionalExpectedDailyLossesSchema,
-          feedConsumed: z.number().optional(),
+          feedConsumed: z.number().finite().nonnegative().optional(),
           feedType: z.enum(["starter", "grower", "finisher"]).optional(),
+          ...dailyFeedMetadataFields,
           waterConsumed: z.number().optional(),
           averageWeight: z.number().optional(),
           weightSamples: z.string().optional(),
           temperature: z.number().optional(),
           humidity: z.number().optional(),
           notes: z.string().optional(),
-        }).strict().superRefine((value, ctx) => refineDailyLossContract(value, ctx, "update"))
+        }).strict().superRefine((value, ctx) => {
+          refineDailyLossContract(value, ctx, "update");
+          refineDailyFeedContract(value, ctx);
+        })
       )
       .mutation(async ({ input, ctx }) => {
         const { id, flockId, ...updateData } = input;
