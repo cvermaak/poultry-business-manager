@@ -37,6 +37,7 @@ const healthFields = {
 };
 export const flockCreateSchema = z.object({
   flockNumber: z.string().min(1), houseId: z.number(), placementDate: z.date(), initialCount: z.number().int().positive(),
+  feedingMethod: z.enum(["bags", "silos", "mixed"]).nullable().optional(),
   targetSlaughterWeight: z.preprocess(blank, z.number().positive().default(1.7)).optional().default(1.7),
   targetDeliveredWeight: optionalNumber(z.number().positive()), targetCatchingWeight: optionalNumber(z.number().positive()),
   growingPeriod: z.preprocess(blank, z.number().int().positive().default(42)).optional().default(42), weightUnit: z.enum(["grams", "kg"]).default("kg"),
@@ -49,6 +50,7 @@ export const flockCreateSchema = z.object({
 });
 export const flockUpdateSchema = z.object({
   id: z.number(), flockNumber: z.string().min(1).optional(), houseId: z.number().optional(), placementDate: z.date().optional(), initialCount: z.number().int().positive().optional(),
+  feedingMethod: z.enum(["bags", "silos", "mixed"]).nullable().optional(),
   targetSlaughterWeight: optionalNumber(z.number().positive()), targetDeliveredWeight: optionalNumber(z.number().positive()), targetCatchingWeight: optionalNumber(z.number().positive()),
   growingPeriod: optionalNumber(z.number().int().positive()), weightUnit: z.enum(["grams", "kg"]).optional(),
   starterFeedType: z.string().optional(), starterFromDay: optionalNumber(z.number().int().nonnegative()), starterToDay: optionalNumber(z.number().int().nonnegative()),
@@ -176,7 +178,7 @@ export async function createFlockMutation(database: FlockDatabase, input: FlockC
     // Explicit NULLs prevent old SQL defaults from inventing an operator plan,
     // including callers that omit these newly optional fields altogether.
     const unspecifiedAllocations = Object.fromEntries(feedAllocationFields.map(field => [field, null]));
-    const data = { ...unspecifiedAllocations, ...basicFields(input, "create"), currentCount: input.initialCount, status: "planned", createdBy: actorId } as typeof flocks.$inferInsert;
+    const data = { ...unspecifiedAllocations, ...basicFields(input, "create"), feedingMethod: input.feedingMethod ?? null, currentCount: input.initialCount, status: "planned", createdBy: actorId } as typeof flocks.$inferInsert;
     const result = await tx.insert(flocks).values(data);
     const flockId = result[0].insertId;
     if (!flockId) throw new Error("Flock insertion was not confirmed.");

@@ -25,6 +25,7 @@ import { PlanCatchDialog } from "@/components/PlanCatchDialog";
 import { AuditTimestamp } from "@/components/AuditTimestamp";
 import { DailyLossFields, DailyLossHistoryCells } from "@/components/DailyLossFields";
 import { DailyRecordText } from "@/components/DailyRecordText";
+import { FeedRecordingFields, feedingMethodLabels, feedSourceLabels, feedMeasurementLabels, type FeedSource, type FeedMeasurement } from "@/components/FeedRecordingFields";
 import { buildDailyLossUpdate, emptyDailyLossForm, hydrateDailyLossForm, validateDailyLossForm } from "@/lib/daily-loss-form";
 import { getFlockPlacementDate, getFlockAgeDays, getFlockRecordDay } from "@shared/flock-placement";
 import { productionToday } from "@shared/production-report-dates";
@@ -93,6 +94,7 @@ export default function FlockDetail() {
     utils.flocks.getAdvancedGrowthMetrics.invalidate({ flockId });
     utils.flocks.getFeedEfficiencyMetrics.invalidate({ flockId });
     utils.flocks.getActivityLogs.invalidate({ flockId });
+    utils.operationsBoard.get.invalidate();
   };
 
   // Mutations
@@ -295,6 +297,8 @@ export default function FlockDetail() {
     dayNumber: 0,
     feedConsumed: 0,
     feedType: "starter" as "starter" | "grower" | "finisher",
+    feedSources: null as FeedSource[] | null,
+    feedMeasurement: null as FeedMeasurement | null,
     waterConsumed: 0,
     averageWeight: 0,
     weightSamples: "",
@@ -378,6 +382,8 @@ export default function FlockDetail() {
       dayNumber: Math.max(0, calculatedDayNumber),
       feedConsumed: 0,
       feedType: "starter",
+      feedSources: null,
+      feedMeasurement: null,
       waterConsumed: 0,
       averageWeight: 0,
       weightSamples: "",
@@ -436,6 +442,8 @@ export default function FlockDetail() {
       losses: validated.losses,
       feedConsumed: dailyRecordForm.feedConsumed,
       feedType: dailyRecordForm.feedType,
+      feedSources: dailyRecordForm.feedSources,
+      feedMeasurement: dailyRecordForm.feedMeasurement,
       waterConsumed: dailyRecordForm.waterConsumed || undefined,
       // Allow 0 to be sent explicitly (for days without weighing)
       averageWeight: dailyRecordForm.averageWeight,
@@ -455,6 +463,8 @@ export default function FlockDetail() {
       dayNumber: record.dayNumber,
       feedConsumed: record.feedConsumed ? parseFloat(record.feedConsumed.toString()) : 0,
       feedType: (record.feedType as "starter" | "grower" | "finisher") || "starter",
+      feedSources: record.feedSources == null ? null : [...record.feedSources],
+      feedMeasurement: record.feedMeasurement ?? null,
       waterConsumed: record.waterConsumed ? parseFloat(record.waterConsumed.toString()) : 0,
       averageWeight: record.averageWeight ? parseFloat(record.averageWeight.toString()) : 0,
       weightSamples: record.weightSamples || "",
@@ -478,6 +488,8 @@ export default function FlockDetail() {
       ...lossUpdate.fields,
       feedConsumed: dailyRecordForm.feedConsumed,
       feedType: dailyRecordForm.feedType,
+      feedSources: dailyRecordForm.feedSources,
+      feedMeasurement: dailyRecordForm.feedMeasurement,
       waterConsumed: dailyRecordForm.waterConsumed || undefined,
       // Allow 0 to be sent explicitly (for days without weighing)
       averageWeight: dailyRecordForm.averageWeight,
@@ -667,6 +679,7 @@ export default function FlockDetail() {
           <div>
             <h1 className="text-3xl font-bold">{flock.flockNumber}</h1>
             <p className="text-muted-foreground">Detailed flock tracking and management</p>
+            <Badge variant="outline" className="mt-1">Feeding method: {flock.feedingMethod == null ? "Not specified" : feedingMethodLabels[flock.feedingMethod]}</Badge>
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -1269,6 +1282,8 @@ export default function FlockDetail() {
                     recordDate: productionToday(companyTimezone, today),
                     dayNumber: Math.max(0, calculatedDayNumber),
                     feedType: lastFeedType,
+                    feedSources: null,
+                    feedMeasurement: null,
                   }));
                 }
               }}>
@@ -1336,6 +1351,8 @@ export default function FlockDetail() {
                             step="0.1"
                             min="0"
                             value={dailyRecordForm.feedConsumed}
+                            disabled={dailyRecordForm.feedMeasurement === "unmeasured"}
+                            aria-describedby="add-feed-measurement-help"
                             onChange={(e) => setDailyRecordForm({ ...dailyRecordForm, feedConsumed: parseFloat(e.target.value) || 0 })}
                           />
                         </div>
@@ -1370,6 +1387,11 @@ export default function FlockDetail() {
                           />
                         </div>
                       </div>
+                      <FeedRecordingFields
+                        value={dailyRecordForm}
+                        onChange={patch => setDailyRecordForm(previous => ({ ...previous, ...patch }))}
+                        idPrefix="add-feed"
+                      />
                     </div>
 
                     {/* Transition-day weight prompt */}
@@ -1492,6 +1514,8 @@ export default function FlockDetail() {
                         <TableHead>Culling reason</TableHead>
                         <TableHead>Feed (kg)</TableHead>
                         <TableHead>Feed Type</TableHead>
+                        <TableHead>Feed source(s)</TableHead>
+                        <TableHead>Consumption basis</TableHead>
                         <TableHead>Water (L)</TableHead>
                         <TableHead>Avg Weight (kg)</TableHead>
                         <TableHead>Temp (°C)</TableHead>
@@ -1506,10 +1530,12 @@ export default function FlockDetail() {
                           <TableCell className="whitespace-nowrap">{format(new Date(record.recordDate), "dd MMM yyyy")}</TableCell>
                           <TableCell className="whitespace-nowrap">{record.dayNumber}</TableCell>
                           <DailyLossHistoryCells record={record} />
-                          <TableCell className="whitespace-nowrap">{record.feedConsumed ? parseFloat(record.feedConsumed.toString()).toFixed(1) : "-"}</TableCell>
+                          <TableCell className="whitespace-nowrap">{record.feedMeasurement === "unmeasured" ? "Not measured" : record.feedConsumed ? parseFloat(record.feedConsumed.toString()).toFixed(1) : "-"}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="capitalize">{record.feedType || "-"}</Badge>
                           </TableCell>
+                          <TableCell>{record.feedSources == null ? "Not specified" : record.feedSources.length === 0 ? "No sources selected" : record.feedSources.map(source => feedSourceLabels[source]).join(", ")}</TableCell>
+                          <TableCell><Badge variant="outline">{record.feedMeasurement == null ? "Not specified (legacy)" : feedMeasurementLabels[record.feedMeasurement]}</Badge></TableCell>
                           <TableCell className="whitespace-nowrap">{record.waterConsumed ? parseFloat(record.waterConsumed.toString()).toFixed(1) : "-"}</TableCell>
                           <TableCell className="whitespace-nowrap">
                             {record.averageWeight && parseFloat(record.averageWeight.toString()) > 0 
@@ -1595,6 +1621,8 @@ export default function FlockDetail() {
                       step="0.1"
                       min="0"
                       value={dailyRecordForm.feedConsumed}
+                      disabled={dailyRecordForm.feedMeasurement === "unmeasured"}
+                      aria-describedby="edit-feed-measurement-help"
                       onChange={(e) => setDailyRecordForm({ ...dailyRecordForm, feedConsumed: parseFloat(e.target.value) || 0 })}
                     />
                   </div>
@@ -1628,6 +1656,11 @@ export default function FlockDetail() {
                     />
                   </div>
                 </div>
+                <FeedRecordingFields
+                  value={dailyRecordForm}
+                  onChange={patch => setDailyRecordForm(previous => ({ ...previous, ...patch }))}
+                  idPrefix="edit-feed"
+                />
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="edit-averageWeight">Average Weight (kg)</Label>

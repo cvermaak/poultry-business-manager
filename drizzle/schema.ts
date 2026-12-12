@@ -335,6 +335,9 @@ export const flockDailyRecords = mysqlTable("flock_daily_records", {
 	cullReason: text(),
 	feedConsumed: decimal({ precision: 10, scale: 2 }).default('0'),
 	feedType: mysqlEnum(['starter','grower','finisher']),
+	// Sources describe this one daily total; they do not create additional consumption.
+	feedSources: json().$type<Array<'bags' | 'silo_a' | 'silo_b'>>(),
+	feedMeasurement: mysqlEnum(['recorded','estimated','unmeasured']),
 	waterConsumed: decimal({ precision: 10, scale: 2 }),
 	averageWeight: decimal({ precision: 10, scale: 3 }),
 	weightSamples: text(),
@@ -397,6 +400,7 @@ export const flocks = mysqlTable("flocks", {
 	updatedAt: timestamp({ mode: 'string' }).defaultNow().onUpdateNow().notNull(),
 	createdBy: int().references(() => users.id),
 	weightUnit: mysqlEnum(['grams','kg']).default('kg').notNull(),
+	feedingMethod: mysqlEnum(['bags','silos','mixed']),
 	starterFeedType: mysqlEnum(['premium','value','econo']),
 	starterFromDay: int().default(0),
 	starterToDay: int(),

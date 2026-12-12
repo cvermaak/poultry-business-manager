@@ -11,6 +11,7 @@ import DashboardLayout from "./components/DashboardLayout";
 
 // Pages
 import Home from "@/pages/Home";
+import OperationsBoard from "@/pages/OperationsBoard";
 import AllReminders from "./pages/AllReminders";
 import AuditLogs from "./pages/AuditLogs";
 import Inventory from "./pages/Inventory";
@@ -71,6 +72,7 @@ const FinancialMillInvoices = withFinancialAccess(MillInvoices);
 function Router() {
   return (
     <Switch>
+      <Route path="/operations-board" component={OperationsBoard} />
       {/* Dashboard routes with sidebar layout */}
       <Route path="/">
         <DashboardLayout>

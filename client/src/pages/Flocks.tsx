@@ -33,6 +33,7 @@ import { useLocation } from "wouter";
 import { formatWeight, convertToKg } from "@/lib/weightUtils";
 import { getFlockPlacementDate, getFlockAgeDays } from "@shared/flock-placement";
 import { allocationPayload, blankFeedAllocationForm, feedAllocationFields, FEED_ALLOCATION_HINT, hydrateFeedAllocationForm } from "@shared/flock-feed-allocation";
+import { feedingMethodLabels, type FeedingMethod } from "@/components/FeedRecordingFields";
 
 // These are the existing form defaults (also 42 in the create parser/schema).
 const FLOCK_FORM_DEFAULTS = { growingPeriod: 42, starterToDay: 10, growerToDay: 24 };
@@ -75,6 +76,7 @@ export default function Flocks() {
   const [formData, setFormData] = useState({
     flockNumber: "",
     houseId: "",
+    feedingMethod: null as FeedingMethod | null,
     placementDate: "",
     initialCount: "",
     targetSlaughterWeight: "1.70",
@@ -119,6 +121,7 @@ export default function Flocks() {
       setDeleteDialogOpen(false);
       setDeletingFlockId(null);
       utils.flocks.list.invalidate();
+      utils.operationsBoard.get.invalidate();
     },
     onError: (error) => {
       toast.error(error.message || "Failed to delete flock");
@@ -135,6 +138,8 @@ export default function Flocks() {
       setEditingFlockId(null);
       setCopyMode(false);
       utils.flocks.list.invalidate();
+      utils.flocks.getById.invalidate();
+      utils.operationsBoard.get.invalidate();
     },
     onError: (error) => {
       toast.error(error.message || "Failed to update flock");
@@ -148,6 +153,7 @@ export default function Flocks() {
       setDialogOpen(false);
       refetch();
       resetForm();
+      utils.operationsBoard.get.invalidate();
     },
     onError: (error) => {
       toast.error(`Failed to create flock: ${error.message}`);
@@ -207,6 +213,7 @@ export default function Flocks() {
     setFormData({
       flockNumber: "",
       houseId: "",
+      feedingMethod: null,
       placementDate: "",
       initialCount: "",
       targetSlaughterWeight: "1.70",
@@ -260,6 +267,7 @@ export default function Flocks() {
       const payload = {
         flockNumber: formData.flockNumber,
         houseId,
+        feedingMethod: formData.feedingMethod,
         placementDate: new Date(`${placementDate}T00:00:00.000Z`),
         initialCount,
         targetSlaughterWeight,
@@ -338,6 +346,7 @@ export default function Flocks() {
       setFormData({
         flockNumber: flock.flockNumber,
         houseId: flock.houseId.toString(),
+        feedingMethod: flock.feedingMethod ?? null,
         placementDate,
         initialCount: flock.initialCount.toString(),
         targetSlaughterWeight: flock.targetSlaughterWeight || "1.70",
@@ -580,6 +589,22 @@ export default function Flocks() {
                 {/* Feed Planning Section */}
                 <div className="border-t pt-4 mt-2">
                   <h4 className="font-medium mb-3">Feed Planning</h4>
+                  <div className="space-y-2 mb-4">
+                    <Label htmlFor="feedingMethod">Feeding method</Label>
+                    <Select
+                      value={formData.feedingMethod ?? "not_specified"}
+                      onValueChange={value => setFormData({ ...formData, feedingMethod: value === "not_specified" ? null : value as FeedingMethod })}
+                    >
+                      <SelectTrigger id="feedingMethod" aria-describedby="feedingMethod-help"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="not_specified">Not specified</SelectItem>
+                        {(Object.keys(feedingMethodLabels) as FeedingMethod[]).map(method => (
+                          <SelectItem key={method} value={method}>{feedingMethodLabels[method]}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p id="feedingMethod-help" className="text-xs text-muted-foreground">Current method only. Changing it does not change historical daily feed sources or consumption basis.</p>
+                  </div>
                   
                   <div className="space-y-3">
                     {/* Starter Feed */}
@@ -1105,6 +1130,7 @@ export default function Flocks() {
                   <TableHead>Age (days)</TableHead>
                   <TableHead>Bird Count</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Feeding method</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1119,6 +1145,7 @@ export default function Flocks() {
                       <TableCell>{calculateAge(flock.placementDate)}</TableCell>
                       <TableCell>{flock.currentCount.toLocaleString()}</TableCell>
                       <TableCell>{getStatusBadge(flock.status)}</TableCell>
+                      <TableCell><Badge variant="outline">{flock.feedingMethod == null ? "Not specified" : feedingMethodLabels[flock.feedingMethod]}</Badge></TableCell>
                       <TableCell className="text-right space-x-1">
                         <Button
                           variant="ghost"
@@ -1151,6 +1178,7 @@ export default function Flocks() {
                               setFormData({
                                 flockNumber: `${flock.flockNumber}-COPY`,
                                 houseId: flock.houseId.toString(),
+                                feedingMethod: flock.feedingMethod ?? null,
                                 placementDate: "",
                                 initialCount: flock.initialCount.toString(),
                                 targetSlaughterWeight: flock.targetSlaughterWeight || "1.70",
