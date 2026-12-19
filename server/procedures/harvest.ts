@@ -5,10 +5,15 @@ import { financialProtectedProcedure as protectedProcedure } from "../financial-
 import { getDb, mysqlTimestamp } from "../db";
 import { harvestRecords, flocks } from "../../drizzle/schema";
 import { eq, desc, and } from "drizzle-orm";
+import { harvestDateSql, harvestTimeSql } from "../../shared/harvest-dates";
 
-function asMysqlTimestamp(value: Date | string) {
-  return mysqlTimestamp(value instanceof Date ? value : new Date(value));
-}
+const harvestDateInput = z.string().or(z.date()).refine(value => {
+  try { harvestDateSql(value); return true; } catch { return false; }
+}, { message: "Invalid harvest date." });
+
+const harvestTimeInput = z.string().or(z.date()).refine(value => {
+  try { harvestTimeSql(value); return true; } catch { return false; }
+}, { message: "Invalid harvest time." });
 
 /**
  * Calculate derived fields for harvest record
@@ -89,18 +94,18 @@ async function updateFlockAfterHarvest(flockId: number, chickenCountLoaded: numb
 
 const harvestInputSchema = z.object({
   flockId: z.number(),
-  harvestDate: z.string().or(z.date()),
-  harvestStartTime: z.string().or(z.date()),
+  harvestDate: harvestDateInput,
+  harvestStartTime: harvestTimeInput,
   harvestDurationMinutes: z.number().optional(),
-  feedWithdrawalStartTime: z.string().or(z.date()).optional(),
+  feedWithdrawalStartTime: harvestTimeInput.optional(),
   destination: z.string().optional(),
   chickenCountLoaded: z.number(),
   totalLoadedWeightKg: z.number(),
   totalCrates: z.number().optional(),
   oddCrateCount: z.number().optional(),
   oddCrateWeightKg: z.number().optional(),
-  transportDepartTime: z.string().or(z.date()).optional(),
-  transportArrivalTime: z.string().or(z.date()).optional(),
+  transportDepartTime: harvestTimeInput.optional(),
+  transportArrivalTime: harvestTimeInput.optional(),
   chickenCountDelivered: z.number().optional(),
   totalDeliveredWeightKg: z.number().optional(),
   transportMortalities: z.number().optional(),
@@ -120,19 +125,19 @@ export const harvestRouter = router({
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database not available" });
 
-      // Convert string dates to Date objects for database insertion
+      // Preserve operational calendar/clock labels; Date/offset times retain UTC compatibility.
       const processedInput = {
         ...input,
-        harvestDate: asMysqlTimestamp(input.harvestDate),
-        harvestStartTime: asMysqlTimestamp(input.harvestStartTime),
+        harvestDate: harvestDateSql(input.harvestDate),
+        harvestStartTime: harvestTimeSql(input.harvestStartTime),
         feedWithdrawalStartTime: input.feedWithdrawalStartTime 
-          ? asMysqlTimestamp(input.feedWithdrawalStartTime)
+          ? harvestTimeSql(input.feedWithdrawalStartTime)
           : undefined,
         transportDepartTime: input.transportDepartTime
-          ? asMysqlTimestamp(input.transportDepartTime)
+          ? harvestTimeSql(input.transportDepartTime)
           : undefined,
         transportArrivalTime: input.transportArrivalTime
-          ? asMysqlTimestamp(input.transportArrivalTime)
+          ? harvestTimeSql(input.transportArrivalTime)
           : undefined,
       };
 
@@ -177,22 +182,22 @@ export const harvestRouter = router({
       }
       console.log('[Harvest Update] Original record found:', original.id);
 
-      // Convert string dates to Date objects for database update
+      // Normalize only supplied temporal fields; omitted columns remain untouched.
       const processedData: any = { ...input.data };
       if (processedData.harvestDate) {
-        processedData.harvestDate = asMysqlTimestamp(processedData.harvestDate);
+        processedData.harvestDate = harvestDateSql(processedData.harvestDate);
       }
       if (processedData.harvestStartTime) {
-        processedData.harvestStartTime = asMysqlTimestamp(processedData.harvestStartTime);
+        processedData.harvestStartTime = harvestTimeSql(processedData.harvestStartTime);
       }
       if (processedData.feedWithdrawalStartTime) {
-        processedData.feedWithdrawalStartTime = asMysqlTimestamp(processedData.feedWithdrawalStartTime);
+        processedData.feedWithdrawalStartTime = harvestTimeSql(processedData.feedWithdrawalStartTime);
       }
       if (processedData.transportDepartTime) {
-        processedData.transportDepartTime = asMysqlTimestamp(processedData.transportDepartTime);
+        processedData.transportDepartTime = harvestTimeSql(processedData.transportDepartTime);
       }
       if (processedData.transportArrivalTime) {
-        processedData.transportArrivalTime = asMysqlTimestamp(processedData.transportArrivalTime);
+        processedData.transportArrivalTime = harvestTimeSql(processedData.transportArrivalTime);
       }
 
       // Calculate derived fields
