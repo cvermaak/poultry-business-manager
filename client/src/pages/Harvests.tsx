@@ -36,6 +36,7 @@ import { HarvestPerformanceChart } from "@/components/HarvestPerformanceChart";
 import { ShrinkageAnalysisDashboard } from "@/components/ShrinkageAnalysisDashboard";
 import { HarvestHistoryComparison } from "@/components/HarvestHistoryComparison";
 import { toast } from "sonner";
+import { formatHarvestDate, harvestDateKey, harvestNow, harvestTimeInput, omitUnchangedHarvestTimes } from "@shared/harvest-dates";
 
 
 interface HarvestFormData {
@@ -70,6 +71,7 @@ export default function Harvests() {
 
   const { data: harvests, isLoading, refetch } = trpc.harvest.list.useQuery();
   const { data: flocks } = trpc.flocks.list.useQuery();
+  const { data: displaySettings, isError: timezoneError } = trpc.system.getDisplayTimezone.useQuery();
   const { data: shrinkageData } = trpc.harvest.getShrinkageAnalysis.useQuery({});
   const { data: comparisonData } = trpc.harvest.getHarvestComparison.useQuery();
   const createMutation = trpc.harvest.create.useMutation();
@@ -84,8 +86,8 @@ export default function Harvests() {
 
   const [formData, setFormData] = useState<HarvestFormData>({
     flockId: 0,
-    harvestDate: new Date().toISOString().split("T")[0],
-    harvestStartTime: new Date().toISOString().slice(0, 16),
+    harvestDate: "",
+    harvestStartTime: "",
     chickenCountLoaded: 0,
     totalLoadedWeightKg: 0,
   });
@@ -93,12 +95,24 @@ export default function Harvests() {
   const resetForm = () => {
     setFormData({
       flockId: 0,
-      harvestDate: new Date().toISOString().split("T")[0],
-      harvestStartTime: new Date().toISOString().slice(0, 16),
+      harvestDate: "",
+      harvestStartTime: "",
       chickenCountLoaded: 0,
       totalLoadedWeightKg: 0,
     });
     setEditingHarvest(null);
+  };
+
+  const startNewHarvest = () => {
+    try {
+      if (timezoneError || !displaySettings?.timezone) throw new Error("Company time settings are unavailable. Reload before recording a harvest.");
+      const defaults = harvestNow(displaySettings.timezone);
+      setEditingHarvest(null);
+      setFormData({ flockId: 0, ...defaults, chickenCountLoaded: 0, totalLoadedWeightKg: 0 });
+      setIsDialogOpen(true);
+    } catch (error: any) {
+      toast.error(error.message || "Could not prepare harvest dates.");
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -112,6 +126,11 @@ export default function Harvests() {
     }
 
     try {
+      harvestDateKey(formData.harvestDate);
+      harvestTimeInput(formData.harvestStartTime);
+      for (const value of [formData.feedWithdrawalStartTime, formData.transportDepartTime, formData.transportArrivalTime]) {
+        if (value) harvestTimeInput(value);
+      }
       if (editingHarvest) {
         // Exclude flockId from update data - it should not be changed
         const { flockId, ...rawUpdateData } = formData;
@@ -132,7 +151,7 @@ export default function Harvests() {
         
         await updateMutation.mutateAsync({
           id: editingHarvest.id!,
-          data: cleanedData,
+          data: omitUnchangedHarvestTimes(cleanedData, editingHarvest as unknown as Record<string, unknown>),
         });
         toast.success("Harvest record updated successfully");
       } else {
@@ -155,22 +174,27 @@ export default function Harvests() {
 
   const handleEdit = (harvest: any) => {
     if (!allowed) return;
-    setEditingHarvest(harvest);
-    setFormData({
-      ...harvest,
-      harvestDate: new Date(harvest.harvestDate).toISOString().split("T")[0],
-      harvestStartTime: new Date(harvest.harvestStartTime).toISOString().slice(0, 16),
-      feedWithdrawalStartTime: harvest.feedWithdrawalStartTime
-        ? new Date(harvest.feedWithdrawalStartTime).toISOString().slice(0, 16)
-        : undefined,
-      transportDepartTime: harvest.transportDepartTime
-        ? new Date(harvest.transportDepartTime).toISOString().slice(0, 16)
-        : undefined,
-      transportArrivalTime: harvest.transportArrivalTime
-        ? new Date(harvest.transportArrivalTime).toISOString().slice(0, 16)
-        : undefined,
-    });
-    setIsDialogOpen(true);
+    try {
+      const values = {
+        ...harvest,
+        harvestDate: harvestDateKey(harvest.harvestDate),
+        harvestStartTime: harvestTimeInput(harvest.harvestStartTime),
+        feedWithdrawalStartTime: harvest.feedWithdrawalStartTime
+          ? harvestTimeInput(harvest.feedWithdrawalStartTime)
+          : undefined,
+        transportDepartTime: harvest.transportDepartTime
+          ? harvestTimeInput(harvest.transportDepartTime)
+          : undefined,
+        transportArrivalTime: harvest.transportArrivalTime
+          ? harvestTimeInput(harvest.transportArrivalTime)
+          : undefined,
+      };
+      setEditingHarvest(harvest);
+      setFormData(values);
+      setIsDialogOpen(true);
+    } catch (error: any) {
+      toast.error(error.message || "Saved harvest dates are invalid. Review the record before editing.");
+    }
   };
 
   const handleDelete = async (id: number) => {
@@ -207,11 +231,11 @@ export default function Harvests() {
           <p className="text-muted-foreground">Track bird catches for slaughtering</p>
         </div>
         <Dialog open={isDialogOpen} onOpenChange={(open) => {
-          setIsDialogOpen(open);
-          if (!open) resetForm();
+          if (open) startNewHarvest();
+          else { setIsDialogOpen(false); resetForm(); }
         }}>
           <DialogTrigger asChild>
-            <Button>
+            <Button disabled={timezoneError || !displaySettings?.timezone}>
               <Plus className="mr-2 h-4 w-4" />
               Record Harvest
             </Button>
@@ -220,7 +244,7 @@ export default function Harvests() {
             <DialogHeader>
               <DialogTitle>{editingHarvest ? "Edit Harvest Record" : "Record New Harvest"}</DialogTitle>
               <DialogDescription>
-                Record details of bird catch for slaughtering. All times and calculations are handled automatically.
+                Record details of bird catch for slaughtering. Dates and clock times are kept as entered.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-6">
@@ -277,6 +301,7 @@ export default function Harvests() {
                     <Input
                       id="harvestStartTime"
                       type="datetime-local"
+                      step="1"
                       required
                       value={formData.harvestStartTime}
                       onChange={(e) => setFormData({ ...formData, harvestStartTime: e.target.value })}
@@ -297,6 +322,7 @@ export default function Harvests() {
                     <Input
                       id="feedWithdrawalStartTime"
                       type="datetime-local"
+                      step="1"
                       value={formData.feedWithdrawalStartTime || ""}
                       onChange={(e) => setFormData({ ...formData, feedWithdrawalStartTime: e.target.value || undefined })}
                     />
@@ -370,6 +396,7 @@ export default function Harvests() {
                     <Input
                       id="transportDepartTime"
                       type="datetime-local"
+                      step="1"
                       value={formData.transportDepartTime || ""}
                       onChange={(e) => setFormData({ ...formData, transportDepartTime: e.target.value || undefined })}
                     />
@@ -379,6 +406,7 @@ export default function Harvests() {
                     <Input
                       id="transportArrivalTime"
                       type="datetime-local"
+                      step="1"
                       value={formData.transportArrivalTime || ""}
                       onChange={(e) => setFormData({ ...formData, transportArrivalTime: e.target.value || undefined })}
                     />
@@ -570,7 +598,7 @@ export default function Harvests() {
                   const flock = flocks?.find((f) => f.id === harvest.flockId);
                   return (
                     <TableRow key={harvest.id}>
-                      <TableCell>{new Date(harvest.harvestDate).toLocaleDateString()}</TableCell>
+                      <TableCell>{formatHarvestDate(harvest.harvestDate)}</TableCell>
                       <TableCell>{flock?.flockNumber || `Flock #${harvest.flockId}`}</TableCell>
                       <TableCell>{harvest.destination || "-"}</TableCell>
                       <TableCell className="text-right">{harvest.chickenCountLoaded.toLocaleString()}</TableCell>
